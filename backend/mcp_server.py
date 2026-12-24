@@ -253,7 +253,7 @@ def search_restaurants(
     spice_level: int | None = Field(default=None, ge=1, le=5),
     max_eta_minutes: int | None = Field(default=None, ge=1, le=240),
 ) -> SearchOutput:
-    """Find open restaurants and safe dishes using the user's saved profile restrictions."""
+    """Search open restaurants within saved dietary rules. Use dish_name='dessert' to match dessert varieties."""
     data = _with_user(lambda session, user: search_restaurants_service(
         city, cuisine, dish_name, max_price, min_rating, spice_level, max_eta_minutes, session, user
     ))

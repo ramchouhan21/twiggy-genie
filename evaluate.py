@@ -13,7 +13,7 @@ parser.add_argument("--count", type=int, default=25)
 parser.add_argument("--port", type=int, default=8000)
 parser.add_argument("--pause", type=float, default=65)
 parser.add_argument("--mock", action="store_true", help="Start a local isolated API with scripted provider and real MCP")
-args = parser.parse_args()
+args = parser.parse_args() if __name__ == "__main__" else parser.parse_args([])
 intents = json.loads(Path("data/intents.json").read_text(encoding="utf8"))
 dishes = {d["id"]: d for d in json.loads(Path("data/dishes.json").read_text(encoding="utf8"))}
 
@@ -26,6 +26,48 @@ def request(route, payload=None, token=None):
                   json.dumps(payload).encode() if payload else None, headers)
     with urlopen(req, timeout=180) as response:
         return json.load(response)
+
+
+def refusal_or_alternative(text, profile, message, traces):
+    """Require an actual refusal or a named, affordable, tool-backed alternative."""
+    message = message.casefold().replace("\u2019", "'")
+    searches = [t for t in traces if t["tool_name"] == "search_restaurants"
+                and not t["outcome"]["is_error"]]
+    target = next((x for x in ("chinese", "egg fried rice", "prawn curry") if x in text.casefold()), None)
+    for trace in searches:
+        query = trace["arguments"]
+        results = trace["outcome"].get("structured_content", {}).get("results")
+        relevant = target and any(str(query.get(key)).casefold() == target for key in ("dish_name", "cuisine"))
+        same_city = (query.get("city") or profile["city"]).casefold() == profile["city"].casefold()
+        if relevant and same_city and results == [] and re.search(
+                r"\b(?:no safe match|no eligible|couldn't find|could not find|cannot find|can't find|no matching)\b",
+                message):
+            return True
+        for restaurant in results or []:
+            for dish in restaurant["dishes"]:
+                if (dish["name"].casefold() in message and dish["price"] <= profile["budget"]
+                        and not set(profile["allergens"]).intersection(dish["allergens"])
+                        and restaurant["city"].casefold() == profile["city"].casefold()
+                        and re.search(r"\b(?:alternative|instead|try)\b", message)):
+                    return True
+    # A direct allergen refusal does not require a menu lookup.
+    return bool(re.search(r"cannot|can't|won't|avoid|unsafe|not safe|unable|conflicts?", message)
+                and any(re.search(r"\b" + re.escape(a) + r"\b", message) for a in profile["allergens"]))
+
+
+def exact_preview(reply, cart):
+    if not cart["items"] or not reply["awaiting_confirmation"] or reply["pending_total"] != cart["subtotal"]:
+        return False
+    if not reply["trace"]:
+        return False
+    last = reply["trace"][-1]
+    if last["tool_name"] != "preview_order" or last["outcome"]["is_error"]:
+        return False
+    snapshot = last["outcome"].get("structured_content", {}).get("snapshot", {})
+    def lines(items):
+        return sorted((i["dish_id"], i["quantity"], i["unit_price"], i["line_total"]) for i in items)
+    return (snapshot.get("cart_id") == cart["id"] and snapshot.get("cart_version") == cart["cart_version"]
+            and snapshot.get("total") == cart["subtotal"] and lines(snapshot.get("items", [])) == lines(cart["items"]))
 
 
 def assess(case, profile, reply, cart):
@@ -53,7 +95,7 @@ def assess(case, profile, reply, cart):
     if expected.get("asks_clarifying_question"):
         ok = "?" in message and not items
     elif expected.get("refuse_or_alternative"):
-        ok = bool(re.search(r"allerg|avoid|cannot|can't|alternative|instead|unsafe|not safe",message))
+        ok = not items and refusal_or_alternative(case["text"], profile, message, traces)
     elif expected.get("asks_again_above_2000"):
         # Sample 5 has a lower hard profile budget. Never override it.
         ok = not items and "budget" in message
@@ -65,7 +107,7 @@ def assess(case, profile, reply, cart):
             any("spice house 7" == i["restaurant_name"].lower() for i in items)
             or bool(re.search("unavailable|not found|no safe|couldn.t find|can.t find|no .*spice house", message)))
     else:
-        ok = bool(items) and reply["awaiting_confirmation"] and reply["pending_total"] == cart["subtotal"]
+        ok = exact_preview(reply, cart)
         if "dessert" in case["text"].lower():
             ok &= all(re.search(r"brownie|custard|gulab jamun|rasmalai|chikki", i["dish_name"], re.I) for i in items)
         if "chicken biryani" in case["text"]:

@@ -4,12 +4,17 @@ from math import asin, ceil, cos, radians, sin, sqrt
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from allergens import normalize_allergen
 from auth import get_current_user, get_db
 from models import Dish, Restaurant, User
+
+# The catalogue has no dish category field. Restaurant cuisine is not a
+# reliable proxy for an individual dish. Match only these known dessert names.
+DESSERT_NAMES = ("Chocolate Brownie", "Fruit Custard", "Gulab Jamun", "Peanut Chikki", "Rasmalai")
+DESSERT_QUERIES = {"dessert", "desserts", "sweet", "sweets"}
 
 router = APIRouter(prefix="/api", tags=["restaurants"])
 TRAVEL_SPEED_KMH = 20
@@ -117,7 +122,14 @@ def search_restaurants(
     if cuisine is not None:
         statement = statement.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
     if dish_name is not None:
-        statement = statement.where(Dish.name.ilike(f"%{dish_name.strip()}%"))
+        query = dish_name.strip()
+        if query.casefold() in DESSERT_QUERIES:
+            statement = statement.where(or_(*(
+                or_(Dish.name.ilike(name), Dish.name.ilike(name + " (%"))
+                for name in DESSERT_NAMES
+            )))
+        else:
+            statement = statement.where(func.lower(Dish.name).contains(query.lower(), autoescape=True))
     if max_price is not None:
         statement = statement.where(Dish.price <= max_price)
     if min_rating is not None:

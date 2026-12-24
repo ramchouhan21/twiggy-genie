@@ -31,7 +31,7 @@ class ScriptedProvider:
             if "spicy" in text:
                 filters.update(spice_level=4, max_eta_minutes=30, max_price=299)
             if "dessert" in text:
-                filters.update(max_price=149, dish_name="gulab jamun")
+                filters.update(max_price=149, dish_name="dessert")
             if "dinner" in text:
                 filters.update(max_price=349)
             if "chinese" in text:

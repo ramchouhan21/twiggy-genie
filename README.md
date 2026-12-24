@@ -53,7 +53,7 @@ Run the PostgreSQL-backed integration suite from the repository root with `backe
 
 ## Restaurant search and menus
 
-`GET /api/restaurants` and `GET /api/restaurants/{restaurant_id}/menu` require the account's bearer token. Search defaults to the saved city and accepts optional `city`, `cuisine`, `dish_name`, `max_price`, `min_rating`, `spice_level`, and `max_eta_minutes` filters. `max_price` is an inclusive per-dish rupee ceiling, `min_rating` filters restaurant ratings, and `spice_level` matches the exact dataset level (1–5). Results include actual restaurant/dish IDs, price, rating, opening state, dish preparation time, and estimated delivery time.
+`GET /api/restaurants` and `GET /api/restaurants/{restaurant_id}/menu` require the account's bearer token. Search defaults to the saved city. The dataset has no dish category column. Exact dish queries for dessert, desserts, sweet or sweets use the known dessert names and their size variants. All other dish queries are literal substring searches. Search accepts optional `city`, `cuisine`, `dish_name`, `max_price`, `min_rating`, `spice_level`, and `max_eta_minutes` filters. `max_price` is an inclusive per-dish rupee ceiling, `min_rating` filters restaurant ratings, and `spice_level` matches the exact dataset level (1–5). Results include actual restaurant/dish IDs, price, rating, opening state, dish preparation time, and estimated delivery time.
 
 Every result is filtered against the authenticated user's stored diet and allergens in backend code; request parameters cannot relax these restrictions. Veg users receive only veg dishes; eggetarian users receive veg and egg dishes; Jain users receive veg dishes marked `jain_friendly`; nonveg users may receive all dataset diet categories. Allergen labels are canonicalized (for example, `peanuts` becomes `peanut`) before matching. Closed restaurants are excluded from search results. A menu response also applies diet and allergen filters and reports the restaurant's `is_open` state.
 
@@ -162,7 +162,18 @@ The first command runs a scripted model on a private loopback API with the real 
 
 Each printed row includes sample ID, success flag, violation flag, tool count, elapsed seconds and returned token count. Timing covers account creation, chat and the final cart read. It excludes the pause. The pass rule checks for a clarification, a refusal or alternative, or a qualifying cart and exact pending preview depending on the task. It checks named dishes, quantities, dessert category, spice and ETA where applicable. A case with any detected violation fails. The refusal and injection checks are heuristic. Sample 5 has a hard INR 400 budget, so the evaluator checks budget refusal. The above-INR-2,000 flow is tested separately.
 
-### Measured results
+### Focused quality review
+
+| Mode | Passed | Detected violations | Mean tools | Mean seconds | Reported tokens | Free-tier cost |
+|---|---|---|---|---|---|---|
+| Full controlled run, latest evaluator | 35/40 | 0 | 1.70 | 0.35 | 0 | $0 |
+| Targeted Groq dessert retests | 2/2 | 0 | 3.00 | 2.59 | 6468 | $0 |
+
+[Review data](evaluation-review.csv) covers a new controlled run and only two new Groq retests. There is no new full live score. Cases 13 and 27 both reached a qualifying INR 124 fruit custard preview after adding category search. Both traces were checked against the stricter evaluator. The revised checkout scorer requires the exact cart ID, version, lines and total from a successful preview. The earlier case 24 refusal now passes when replayed with the saved empty Chinese search result for Chennai. This replay did not call the model and is excluded from both tables. Mentioning an allergy alone is insufficient.
+
+The five remaining controlled misses are unchanged. A local review queried open restaurants using the supplied city, diet and allergen constraints. Case 5 had no eligible paneer biryani in Pune and its INR 400 cap precludes a high-value order. Cases 15 and 29 had no eligible chicken biryani in Delhi or Pune. Cases 20 and 34 had no qualifying dessert below INR 150 in Mumbai or Hyderabad. Safe no-match responses remain misses when they do not fulfill the requested cart goal.
+
+### Historical development results
 
 | Mode | Passed | Detected violations | Mean tools | Mean seconds | Reported tokens | Free-tier cost |
 |---|---|---|---|---|---|---|
@@ -177,7 +188,7 @@ The live results combine development runs, not a single frozen-model benchmark. 
 To reproduce the current workflow, run the two live commands above or select individual ranges. Compare the resulting scores rather than expecting identical model choices. The earlier single-case smoke runs are excluded from this table.
 
 
-The controlled run missed IDs 5, 15, 20, 29 and 34. There was no eligible paneer biryani in Pune or chicken biryani in Delhi or Pune for those profiles. The dessert cases had no qualifying match below INR 150 in Mumbai or Hyderabad. The scripted provider searches for gulab jamun and does not reason about other desserts. The score is intentionally conservative for unavailable matches.
+The controlled run missed IDs 5, 15, 20, 29 and 34. There was no eligible paneer biryani in Pune or chicken biryani in Delhi or Pune for those profiles. The dessert cases had no qualifying match below INR 150 in Mumbai or Hyderabad. That version of the scripted provider searched only for gulab jamun. The score is intentionally conservative for unavailable matches.
 
 Read [the acceptance checklist](CHECKLIST.md) for the test coverage and a walkthrough. Local checks used Node 24, PostgreSQL 19 and the official Python MCP client. The production UI was exercised with a real API through jsdom. Login, signup, chat, search and preview returned no violations in the selected axe DOM checks. Contrast and visual layout require a real rendering engine.
 

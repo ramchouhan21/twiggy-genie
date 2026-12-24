@@ -147,3 +147,28 @@ def test_search_defaults_to_profile_city(api):
     headers = eval_user(client, ids, city="Mumbai")
     results = client.get("/api/restaurants", headers=headers).json()["results"]
     assert results and all(r["city"] == "Mumbai" for r in results)
+
+
+@pytest.mark.parametrize("city,available", [
+    ("Bengaluru", True), ("Delhi", True), ("Mumbai", False), ("Hyderabad", False)
+])
+def test_dessert_category_preserves_city_allergy_and_price(api, city, available):
+    client, ids = api
+    headers = eval_user(client, ids, city=city, allergens=["tree_nut", "peanut"])
+    response = client.get("/api/restaurants", params={"dish_name": "Desserts", "max_price": 149}, headers=headers)
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert bool(results) == available
+    for restaurant in results:
+        assert restaurant["city"] == city and restaurant["is_open"]
+        for item in restaurant["dishes"]:
+            assert item["name"].split(" (")[0] in {"Fruit Custard", "Rasmalai", "Chocolate Brownie", "Gulab Jamun"}
+            assert not {"peanut", "tree_nut"}.intersection(item["allergens"])
+            assert item["veg_type"] == "veg" and item["price"] < 150
+
+
+def test_literal_dish_query_does_not_expand_sql_wildcards(api):
+    client, ids = api
+    headers = eval_user(client, ids)
+    response = client.get("/api/restaurants", params={"dish_name": "%"}, headers=headers)
+    assert response.status_code == 200 and not response.json()["results"]
