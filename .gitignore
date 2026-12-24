@@ -1,6 +1,8 @@
 ﻿# Environment files
 .env
 .env.*
+!.env.example
+!**/.env.example
 
 # Python virtual environments
 .venv/
@@ -27,3 +29,6 @@ dist/
 # Raw dataset archives
 /data/raw/*.zip
 *dataset*.zip
+
+# Local dataset records (keep outside Git until explicitly requested)
+/data/*.json
