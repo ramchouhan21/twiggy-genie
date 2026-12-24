@@ -35,3 +35,15 @@ uvicorn main:app --reload
 ```
 
 Create the empty PostgreSQL database `twiggy_genie` first if it does not already exist (for example, with `createdb -U <your-postgres-user> twiggy_genie`). The seed script creates the restaurant and dish tables and upserts records by their original IDs, so rerunning it does not create duplicates. It reads `data/restaurants.json` and `data/dishes.json`; these raw JSON files are excluded from Git. Check `http://127.0.0.1:8000/health` to confirm the database connection.
+
+## Authentication
+
+The backend stores accounts in a `users` table. Passwords are stored only as Argon2id hashes. Each access token is an HS256-signed JWT with a user ID subject, unique token ID, issue time, and expiry; protected profile routes validate the signature, expiry, and active database user for every request. Configure a random `AUTH_SECRET_KEY` (at least 32 bytes) in the ignored `backend/.env`; the local setup generated one if it was missing. Tokens expire after `AUTH_TOKEN_TTL_MINUTES` (30 minutes by default).
+
+- `POST /api/auth/signup` accepts an email, password, and validated profile, then returns a bearer access token.
+- `POST /api/auth/login` accepts an email and password and returns a bearer access token.
+- `GET /api/profile` returns the authenticated account's profile.
+- `PATCH /api/profile` validates and updates only the authenticated account's profile.
+- `POST /api/eval/token` accepts `{ "diet", "allergens", "city", "budget" }`, creates a new isolated eval user on every request, and returns exactly `{ "token" }` using the same JWT mechanism.
+
+Run the PostgreSQL-backed integration suite from the repository root with `backend/.venv/Scripts/python.exe -m pytest -q tests/test_auth.py`.

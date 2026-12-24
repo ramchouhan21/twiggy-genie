@@ -1,12 +1,44 @@
-"""Twiggy Genie FastAPI application."""
+"""Twiggy Genie FastAPI application and initial account endpoints."""
 
-from fastapi import FastAPI, HTTPException
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+import uuid
+from contextlib import asynccontextmanager
 
-from db import engine
+from argon2.exceptions import HashingError
+from fastapi import Depends, FastAPI, HTTPException, status
+from pydantic import ValidationError
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
 
-app = FastAPI(title="Twiggy Genie API", version="0.1.0")
+from auth import (
+    TOKEN_TTL_MINUTES,
+    authenticate_user,
+    create_access_token,
+    get_current_user,
+    get_db,
+    hash_password,
+)
+from db import Base, engine
+from models import User
+from schemas import (
+    EvalTokenRequest,
+    LoginRequest,
+    ProfileInput,
+    ProfileResponse,
+    ProfileUpdate,
+    SignupRequest,
+    TokenResponse,
+)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # create_all creates the new users table without changing existing tables.
+    Base.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title="Twiggy Genie API", version="0.2.0", lifespan=lifespan)
 
 
 @app.get("/health")
@@ -17,3 +49,113 @@ def health() -> dict[str, str]:
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
     return {"status": "ok", "database": "connected"}
+
+
+def profile_response(user: User) -> ProfileResponse:
+    return ProfileResponse(
+        id=user.id,
+        email=user.email,
+        address=user.address,
+        city=user.city,
+        latitude=user.latitude,
+        longitude=user.longitude,
+        diet=user.diet,
+        allergens=user.allergens,
+        default_budget=user.default_budget,
+    )
+
+
+def token_response(user: User) -> TokenResponse:
+    return TokenResponse(
+        access_token=create_access_token(user.id),
+        expires_in=TOKEN_TTL_MINUTES * 60,
+    )
+
+
+@app.post("/api/auth/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def signup(payload: SignupRequest, session: Session = Depends(get_db)) -> TokenResponse:
+    user = User(
+        id=str(uuid.uuid4()),
+        email=str(payload.email).strip().casefold(),
+        password_hash=hash_password(payload.password),
+        **payload.profile.model_dump(),
+    )
+    session.add(user)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists") from exc
+    session.refresh(user)
+    return token_response(user)
+
+
+@app.post("/api/auth/login", response_model=TokenResponse)
+def login(payload: LoginRequest, session: Session = Depends(get_db)) -> TokenResponse:
+    user = authenticate_user(session, str(payload.email), payload.password)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return token_response(user)
+
+
+@app.get("/api/profile", response_model=ProfileResponse)
+def get_profile(user: User = Depends(get_current_user)) -> ProfileResponse:
+    return profile_response(user)
+
+
+@app.patch("/api/profile", response_model=ProfileResponse)
+def update_profile(
+    payload: ProfileUpdate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> ProfileResponse:
+    changes = payload.model_dump(exclude_unset=True)
+    merged = {
+        "address": user.address,
+        "city": user.city,
+        "latitude": user.latitude,
+        "longitude": user.longitude,
+        "diet": user.diet,
+        "allergens": user.allergens,
+        "default_budget": user.default_budget,
+    }
+    merged.update(changes)
+    try:
+        validated = ProfileInput.model_validate(merged)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Invalid profile update") from exc
+    for field, value in validated.model_dump().items():
+        setattr(user, field, value)
+    session.commit()
+    session.refresh(user)
+    return profile_response(user)
+
+
+@app.post("/api/eval/token")
+def eval_token(payload: EvalTokenRequest, session: Session = Depends(get_db)) -> dict[str, str]:
+    # A new random user is always inserted. This route never queries existing
+    # accounts and never accepts a user ID, so it cannot mint their token.
+    eval_user = User(
+        id=str(uuid.uuid4()),
+        email=f"eval+{uuid.uuid4().hex}@example.com",
+        password_hash=hash_password(uuid.uuid4().hex + uuid.uuid4().hex),
+        address=None,
+        city=payload.city,
+        latitude=None,
+        longitude=None,
+        diet=payload.diet,
+        allergens=payload.allergens,
+        default_budget=payload.budget,
+        is_eval_user=True,
+    )
+    try:
+        session.add(eval_user)
+        session.commit()
+    except (IntegrityError, HashingError) as exc:
+        session.rollback()
+        raise HTTPException(status_code=500, detail="Could not create isolated eval user") from exc
+    return {"token": create_access_token(eval_user.id)}

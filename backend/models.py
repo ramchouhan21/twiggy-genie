@@ -42,3 +42,19 @@ class Dish(Base):
     rating: Mapped[float] = mapped_column(Float, nullable=False)
 
     restaurant: Mapped[Restaurant] = relationship(back_populates="dishes")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    diet: Mapped[str] = mapped_column(String(16), nullable=False)
+    allergens: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    default_budget: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_eval_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
