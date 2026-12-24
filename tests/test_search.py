@@ -140,3 +140,10 @@ def test_cuisine_dish_name_and_minimum_rating_filters(api):
     assert results
     assert all(item["rating"] >= 4.5 and "South Indian" in item["cuisine"] for item in results)
     assert all("mysore" in dish["name"].casefold() for item in results for dish in item["dishes"])
+
+
+def test_search_defaults_to_profile_city(api):
+    client, ids = api
+    headers = eval_user(client, ids, city="Mumbai")
+    results = client.get("/api/restaurants", headers=headers).json()["results"]
+    assert results and all(r["city"] == "Mumbai" for r in results)

@@ -20,6 +20,10 @@ from auth import (
 )
 from cart import router as cart_router
 from db import ensure_schema, engine
+from genie import router as genie_router
+from hosting import configure, mcp_security
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from models import User
 from mcp_server import mcp, mcp_asgi_app
 from orders import router as orders_router
@@ -38,15 +42,27 @@ from search import router as search_router
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_schema()
-    mcp_asgi_app.app = mcp.streamable_http_app()
+    mcp_asgi_app.app = mcp.streamable_http_app(transport_security=mcp_security())
     async with mcp.session_manager.run():
         yield
 
 
 app = FastAPI(title="Twiggy Genie API", version="0.2.0", lifespan=lifespan)
+configure(app)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request, exc):
+    # FastAPI defaults include the submitted input, which can contain passwords.
+    issues = [{"loc": issue["loc"], "msg": issue["msg"], "type": issue["type"]}
+              for issue in exc.errors()]
+    return JSONResponse({"detail": issues}, status_code=422)
+
+
 app.include_router(search_router)
 app.include_router(cart_router)
 app.include_router(orders_router)
+app.include_router(genie_router)
 
 
 @app.get("/health")
@@ -171,4 +187,16 @@ def eval_token(payload: EvalTokenRequest, session: Session = Depends(get_db)) ->
 
 # Keep the catch-all MCP mount after every FastAPI route. The SDK app exposes
 # the Streamable HTTP transport at /mcp and owns its session manager lifecycle.
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+if (dist / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def ui():
+        return FileResponse(dist / "index.html")
+
 app.mount("/", mcp_asgi_app)

@@ -173,3 +173,43 @@ class OrderItem(Base):
     line_total: Mapped[int] = mapped_column(Integer, nullable=False)
     prep_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     estimated_delivery_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ChatConversation(Base):
+    __tablename__ = "chat_conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    pending_confirmation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pending_confirmation_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_cart_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    pending_cart_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pending_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pending_stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    messages: Mapped[list["ChatMessage"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan", order_by="ChatMessage.created_at"
+    )
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("chat_conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    tool_call_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tool_calls: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    trace: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    token_usage: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    conversation: Mapped[ChatConversation] = relationship(back_populates="messages")

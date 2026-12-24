@@ -164,6 +164,7 @@ def render_cart(session: Session, user: User, cart: Cart) -> dict:
     limit = effective_budget(user, cart.budget_cap)
     return {
         "id": cart.id,
+        "cart_version": cart.version,
         "items": items,
         "subtotal": total,
         "profile_budget": user.default_budget,

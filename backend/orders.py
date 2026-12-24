@@ -95,6 +95,7 @@ def build_current_snapshot(session: Session, user: User, cart: Cart) -> dict:
         "cart_id": cart.id,
         "cart_version": cart.version,
         "profile": {
+            "address": user.address,
             "city": user.city,
             "diet": user.diet,
             "allergens": sorted(user.allergens or []),

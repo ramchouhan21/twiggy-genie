@@ -154,3 +154,26 @@ def test_health_checks_postgresql(api):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "database": "connected"}
+
+
+def test_remote_mcp_host_and_origin_allowlist(monkeypatch):
+    monkeypatch.setenv("MCP_PUBLIC_HOST", "twiggy-test.example.org")
+    ids = set()
+    try:
+        with TestClient(app) as client:
+            token, _ = signup(client, ids)
+            headers = {"Authorization": "Bearer " + token, "Accept": "application/json, text/event-stream",
+                       "Host": "twiggy-test.example.org", "Origin": "https://twiggy-test.example.org"}
+            payload = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                       "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                  "clientInfo": {"name": "test", "version": "1"}}}
+            response = client.post("/mcp", headers=headers, json=payload)
+            assert response.status_code == 200 and "serverInfo" in response.text
+            foreign = client.post("/mcp", headers={**headers, "Host": "untrusted.example.org"}, json=payload)
+            assert foreign.status_code in (400, 403, 421)
+            blocked = client.post("/mcp", headers={**headers, "Origin": "https://untrusted.example.org"}, json=payload)
+            assert blocked.status_code in (400, 403, 421)
+    finally:
+        if ids:
+            with SessionLocal.begin() as session:
+                session.execute(delete(User).where(User.id.in_(ids)))

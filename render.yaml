@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_CALLS_PER_MINUTE
+        value: "12"
+      - key: LLM_CALLS_PER_DAY
+        value: "150"
+      - key: ACCOUNT_REQUESTS_PER_MINUTE
+        value: "40"

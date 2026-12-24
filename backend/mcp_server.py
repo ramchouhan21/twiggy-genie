@@ -117,6 +117,7 @@ class IneligibleCartItemOutput(BaseModel):
 
 class CartOutput(BaseModel):
     id: str
+    cart_version: int
     items: list[CartItemOutput]
     subtotal: int
     profile_budget: int
@@ -142,6 +143,7 @@ class SnapshotItemOutput(BaseModel):
 
 
 class ProfileSnapshotOutput(BaseModel):
+    address: str | None
     city: str
     diet: str
     allergens: list[str]
@@ -255,6 +257,9 @@ def search_restaurants(
     data = _with_user(lambda session, user: search_restaurants_service(
         city, cuisine, dish_name, max_price, min_rating, spice_level, max_eta_minutes, session, user
     ))
+    # External MCP clients should not have to interpret free-form catalogue instructions.
+    for restaurant in data["results"]:
+        restaurant["description"] = ""
     return SearchOutput.model_validate(data)
 
 
@@ -262,6 +267,7 @@ def search_restaurants(
 def get_menu(restaurant_id: str = Field(min_length=1, max_length=4)) -> MenuOutput:
     """Get a restaurant's menu filtered by the authenticated user's stored diet and allergens."""
     data = _with_user(lambda session, user: get_menu_service(restaurant_id, session, user))
+    data["restaurant"]["description"] = ""
     return MenuOutput.model_validate(data)
 
 

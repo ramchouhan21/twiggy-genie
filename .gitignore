@@ -32,3 +32,8 @@ dist/
 
 # Local dataset records (keep outside Git until explicitly requested)
 /data/*.json
+
+# Local archives, provider state and logs
+/data/*.zip
+.vercel/
+*.log

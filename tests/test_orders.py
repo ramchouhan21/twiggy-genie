@@ -240,3 +240,14 @@ def test_confirmation_cannot_be_placed_after_profile_budget_changes(api):
     changed = client.patch("/api/profile", headers=headers, json={"default_budget": 500})
     assert changed.status_code == 200
     assert place(client, headers, confirmation_id).status_code == 409
+
+
+def test_address_change_invalidates_preview(api):
+    client, ids = api
+    headers = user_headers(client, ids)
+    make_cart(client, headers)
+    assert client.patch("/api/profile", headers=headers, json={"address": "First road"}).status_code == 200
+    old = preview(client, headers)
+    assert old["snapshot"]["profile"]["address"] == "First road"
+    assert client.patch("/api/profile", headers=headers, json={"address": "Other road"}).status_code == 200
+    assert place(client, headers, old["confirmation_id"]).status_code == 409

@@ -112,8 +112,8 @@ def search_restaurants(
     statement = select(Restaurant, Dish).join(Dish, Dish.restaurant_id == Restaurant.id).where(
         Restaurant.is_open.is_(True)
     )
-    if city is not None:
-        statement = statement.where(func.lower(Restaurant.city) == city.strip().casefold())
+    city = city or user.city
+    statement = statement.where(func.lower(Restaurant.city) == city.strip().casefold())
     if cuisine is not None:
         statement = statement.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
     if dish_name is not None:
