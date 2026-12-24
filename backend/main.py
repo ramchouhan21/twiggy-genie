@@ -19,8 +19,9 @@ from auth import (
     hash_password,
 )
 from cart import router as cart_router
-from db import Base, engine
+from db import ensure_schema, engine
 from models import User
+from orders import router as orders_router
 from schemas import (
     EvalTokenRequest,
     LoginRequest,
@@ -35,14 +36,14 @@ from search import router as search_router
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # create_all creates the new users table without changing existing tables.
-    Base.metadata.create_all(engine)
+    ensure_schema()
     yield
 
 
 app = FastAPI(title="Twiggy Genie API", version="0.2.0", lifespan=lifespan)
 app.include_router(search_router)
 app.include_router(cart_router)
+app.include_router(orders_router)
 
 
 @app.get("/health")

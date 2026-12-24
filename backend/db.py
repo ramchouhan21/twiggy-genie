@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -43,3 +43,14 @@ class Base(DeclarativeBase):
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def ensure_schema() -> None:
+    """Create new app tables and migrate the cart version column in place."""
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns("carts")}
+        if "version" not in columns:
+            connection.execute(
+                text("ALTER TABLE carts ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
+            )

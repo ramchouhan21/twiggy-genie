@@ -223,6 +223,7 @@ def add_item(
         limit = effective_budget(current_user, budget_cap)
         require_within_budget(total, limit)
         cart.budget_cap = budget_cap
+        cart.version += 1
         if existing:
             existing.quantity = quantity
         else:
@@ -256,6 +257,7 @@ def update_item_quantity(
         limit = effective_budget(current_user, budget_cap)
         require_within_budget(total, limit)
         cart.budget_cap = budget_cap
+        cart.version += 1
         item.quantity = payload.quantity
         session.flush()
         return render_cart(session, current_user, cart)
@@ -276,6 +278,7 @@ def remove_item(
         if item is None:
             raise HTTPException(status_code=404, detail="Cart item not found")
         session.delete(item)
+        cart.version += 1
         session.flush()
         return render_cart(session, current_user, cart)
 
@@ -319,6 +322,7 @@ def swap_item(
         require_within_budget(total, limit)
 
         cart.budget_cap = budget_cap
+        cart.version += 1
         if existing_target is not None:
             existing_target.quantity = quantity
             session.delete(item)

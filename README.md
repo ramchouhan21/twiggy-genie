@@ -67,3 +67,17 @@ Cart routes require the authenticated user's bearer token:
 - `POST /api/cart/items/{item_id}/swap` accepts a replacement dish ID and optional quantity. The replacement is fully checked before the existing line can change; both changes commit in one transaction.
 
 A cart and its items belong to one user. Cart items reference real dish IDs with database foreign keys and unique-per-cart dish rows. Prices always come from the dishes table and totals are computed server-side. Profile budget is the default ceiling; an optional request `budget` can only tighten that ceiling, and the tighter cap persists for that cart. Add, quantity update, and swap recheck the current diet, allergens, profile city, restaurant opening status, and budget. Profile changes do not silently delete items: `GET /api/cart` marks any now-ineligible lines and explains why, while add/update/swap fail until those lines are removed or swapped. Use the explicit item ID for quantity edits or swaps; an ambiguous phrase such as “swap the paneer” needs the client to identify which line first. Cart endpoints do not create orders or charge users.
+
+## Order simulation
+
+Order handling is local simulation only. It makes no restaurant calls and does not charge money.
+
+1. `POST /api/orders/preview` validates every cart item against the latest profile, allergens, diet, city, restaurant opening state, and budget. It stores a server-side snapshot bound to the user, cart ID, cart version, and SHA-256 snapshot hash. The response includes a random confirmation ID that expires after five minutes.
+2. `POST /api/orders/place` requires that confirmation ID. Placement rechecks the same constraints and exact cart snapshot, then atomically consumes the ID, creates the order with immutable item snapshots, and clears the cart. Confirmation IDs are user-bound and single-use.
+3. If preview total is **over ₹2,000**, Genie must ask the user for a second explicit confirmation. Only after the user agrees, call `POST /api/orders/confirm-high-value` with `{ "confirmation_id": "...", "confirm": true }`; then call `/api/orders/place` with the same ID. Placement without this step is rejected. At exactly ₹2,000, the second step is not required.
+4. `GET /api/orders/{order_id}/tracking` reconciles and returns the persisted status and timestamps. Tracking needs no manual advance call: it moves through `PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED` according to elapsed time since placement. Every due intermediate timestamp is persisted at its configured timeline offset.
+5. `POST /api/orders/{order_id}/cancel` also reconciles elapsed time first. Cancellation is allowed while the resulting status is `PLACED` or `ACCEPTED`; once preparation starts, cancellation is rejected. `CANCELLED` is terminal and never advances.
+
+Application startup creates the new confirmation/order tables and adds the cart version column to an existing cart table when needed. Order item rows copy IDs, names, quantities, prices, prep time, and ETA at placement, and there are no endpoints to mutate those snapshots.
+
+The simulated status timeline is configurable in the ignored `backend/.env`: `ORDER_ACCEPTED_AFTER_SECONDS` (30), `ORDER_PREPARING_AFTER_SECONDS` (120), `ORDER_OUT_FOR_DELIVERY_AFTER_SECONDS` (600), and `ORDER_DELIVERED_AFTER_SECONDS` (1800). Thresholds are cumulative seconds since `placed_at` and must be nonnegative and strictly increasing. Tests replace the order clock directly, so they verify transitions without sleeping.
