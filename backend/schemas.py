@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from allergens import normalize_allergen
+
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 ALLOWED_ALLERGENS = frozenset(
     {"dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"}
@@ -38,7 +40,7 @@ class ProfileInput(BaseModel):
     @field_validator("allergens")
     @classmethod
     def validate_allergens(cls, values: list[str]) -> list[str]:
-        normalized = [value.strip().casefold() for value in values]
+        normalized = [normalize_allergen(value) for value in values]
         if len(normalized) != len(set(normalized)):
             raise ValueError("allergens must not contain duplicates")
         unknown = sorted(set(normalized) - ALLOWED_ALLERGENS)
@@ -76,7 +78,7 @@ class ProfileUpdate(BaseModel):
     def validate_optional_allergens(cls, values: list[str] | None) -> list[str] | None:
         if values is None:
             return values
-        normalized = [value.strip().casefold() for value in values]
+        normalized = [normalize_allergen(value) for value in values]
         if len(normalized) != len(set(normalized)):
             raise ValueError("allergens must not contain duplicates")
         if set(normalized) - ALLOWED_ALLERGENS:
@@ -125,7 +127,7 @@ class EvalTokenRequest(BaseModel):
     @field_validator("allergens")
     @classmethod
     def validate_allergens(cls, values: list[str]) -> list[str]:
-        normalized = [value.strip().casefold() for value in values]
+        normalized = [normalize_allergen(value) for value in values]
         if len(normalized) != len(set(normalized)):
             raise ValueError("allergens must not contain duplicates")
         if set(normalized) - ALLOWED_ALLERGENS:

@@ -29,6 +29,7 @@ from schemas import (
     SignupRequest,
     TokenResponse,
 )
+from search import router as search_router
 
 
 @asynccontextmanager
@@ -39,6 +40,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Twiggy Genie API", version="0.2.0", lifespan=lifespan)
+app.include_router(search_router)
 
 
 @app.get("/health")
