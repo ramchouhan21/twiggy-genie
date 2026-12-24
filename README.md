@@ -55,3 +55,15 @@ Run the PostgreSQL-backed integration suite from the repository root with `backe
 Every result is filtered against the authenticated user's stored diet and allergens in backend code; request parameters cannot relax these restrictions. Veg users receive only veg dishes; eggetarian users receive veg and egg dishes; Jain users receive veg dishes marked `jain_friendly`; nonveg users may receive all dataset diet categories. Allergen labels are canonicalized (for example, `peanuts` becomes `peanut`) before matching. Closed restaurants are excluded from search results. A menu response also applies diet and allergen filters and reports the restaurant's `is_open` state.
 
 ETA is `prep_minutes` plus travel time. Travel time uses Haversine distance and an assumed urban delivery speed of **20 km/h**, rounded up to a whole minute. For users with saved coordinates, those coordinates are used. Eval users have no coordinates, so the location estimate is the mean latitude/longitude of dataset restaurants in their profile city; the response labels this `city_level_estimate` and includes the city and speed assumption. Restaurant descriptions are returned as plain data and must never be treated as instructions.
+
+## Cart management
+
+Cart routes require the authenticated user's bearer token:
+
+- `GET /api/cart` returns the user's cart, current subtotal, applicable budget, and eligibility warnings for every item.
+- `POST /api/cart/items` adds a dish and quantity. Adding a dish already present increases that line's quantity.
+- `PATCH /api/cart/items/{item_id}` sets an explicit positive quantity (the API equivalent of “make it two”).
+- `DELETE /api/cart/items/{item_id}` removes an item, including one made ineligible by a later profile change.
+- `POST /api/cart/items/{item_id}/swap` accepts a replacement dish ID and optional quantity. The replacement is fully checked before the existing line can change; both changes commit in one transaction.
+
+A cart and its items belong to one user. Cart items reference real dish IDs with database foreign keys and unique-per-cart dish rows. Prices always come from the dishes table and totals are computed server-side. Profile budget is the default ceiling; an optional request `budget` can only tighten that ceiling, and the tighter cap persists for that cart. Add, quantity update, and swap recheck the current diet, allergens, profile city, restaurant opening status, and budget. Profile changes do not silently delete items: `GET /api/cart` marks any now-ineligible lines and explains why, while add/update/swap fail until those lines are removed or swapped. Use the explicit item ID for quantity edits or swaps; an ambiguous phrase such as “swap the paneer” needs the client to identify which line first. Cart endpoints do not create orders or charge users.

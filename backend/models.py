@@ -1,6 +1,6 @@
 """Relational models matching the official Twiggy Genie v1 JSON records."""
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -58,3 +58,37 @@ class User(Base):
     allergens: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     default_budget: Mapped[int] = mapped_column(Integer, nullable=False)
     is_eval_user: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class Cart(Base):
+    __tablename__ = "carts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    # Optional cap from an explicit user request; never greater than the
+    # owner's current profile budget and only allowed to tighten over time.
+    budget_cap: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    items: Mapped[list["CartItem"]] = relationship(back_populates="cart", cascade="all, delete-orphan")
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+    __table_args__ = (
+        UniqueConstraint("cart_id", "dish_id", name="uq_cart_items_cart_dish"),
+        CheckConstraint("quantity > 0 AND quantity <= 99", name="ck_cart_items_quantity_range"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    cart_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("carts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    dish_id: Mapped[str] = mapped_column(
+        String(5), ForeignKey("dishes.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    cart: Mapped[Cart] = relationship(back_populates="items")
+    dish: Mapped[Dish] = relationship()

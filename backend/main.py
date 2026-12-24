@@ -18,6 +18,7 @@ from auth import (
     get_db,
     hash_password,
 )
+from cart import router as cart_router
 from db import Base, engine
 from models import User
 from schemas import (
@@ -41,6 +42,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Twiggy Genie API", version="0.2.0", lifespan=lifespan)
 app.include_router(search_router)
+app.include_router(cart_router)
 
 
 @app.get("/health")
