@@ -21,6 +21,7 @@ from auth import (
 from cart import router as cart_router
 from db import ensure_schema, engine
 from models import User
+from mcp_server import mcp, mcp_asgi_app
 from orders import router as orders_router
 from schemas import (
     EvalTokenRequest,
@@ -37,7 +38,9 @@ from search import router as search_router
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_schema()
-    yield
+    mcp_asgi_app.app = mcp.streamable_http_app()
+    async with mcp.session_manager.run():
+        yield
 
 
 app = FastAPI(title="Twiggy Genie API", version="0.2.0", lifespan=lifespan)
@@ -164,3 +167,8 @@ def eval_token(payload: EvalTokenRequest, session: Session = Depends(get_db)) ->
         session.rollback()
         raise HTTPException(status_code=500, detail="Could not create isolated eval user") from exc
     return {"token": create_access_token(eval_user.id)}
+
+
+# Keep the catch-all MCP mount after every FastAPI route. The SDK app exposes
+# the Streamable HTTP transport at /mcp and owns its session manager lifecycle.
+app.mount("/", mcp_asgi_app)

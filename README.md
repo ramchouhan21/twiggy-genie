@@ -81,3 +81,48 @@ Order handling is local simulation only. It makes no restaurant calls and does n
 Application startup creates the new confirmation/order tables and adds the cart version column to an existing cart table when needed. Order item rows copy IDs, names, quantities, prices, prep time, and ETA at placement, and there are no endpoints to mutate those snapshots.
 
 The simulated status timeline is configurable in the ignored `backend/.env`: `ORDER_ACCEPTED_AFTER_SECONDS` (30), `ORDER_PREPARING_AFTER_SECONDS` (120), `ORDER_OUT_FOR_DELIVERY_AFTER_SECONDS` (600), and `ORDER_DELIVERED_AFTER_SECONDS` (1800). Thresholds are cumulative seconds since `placed_at` and must be nonnegative and strictly increasing. Tests replace the order clock directly, so they verify transitions without sleeping.
+
+## MCP server
+
+The backend exposes the official Python MCP SDK 2.4.1 over Streamable HTTP at **`/mcp`**. The FastAPI lifespan starts the SDK session manager. Every HTTP request to the mounted MCP transport must carry the existing Twiggy bearer JWT; the server validates its signature/expiry and active user before dispatch, then resolves a fresh database session and user for each tool call. Identity is never accepted as a tool argument. The transport keeps protocol sessions isolated while the application derives account identity from each authenticated request.
+
+Start the backend from `backend/` with `uvicorn main:app --reload`. To make a fresh isolated evaluation account and copy its token without printing credentials in a shared terminal log, use:
+
+```sh
+curl.exe -sS -X POST http://127.0.0.1:8000/api/eval/token -H 'Content-Type: application/json' -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":3000}'
+```
+
+Send the returned `token` only as `Authorization: Bearer <token>` on MCP HTTP requests. Evaluation-token creation makes a new user each time. Tokens expire according to `AUTH_TOKEN_TTL_MINUTES`.
+
+### MCP Inspector
+
+With the FastAPI server running, launch the reference Inspector in another terminal with Node.js installed:
+
+```sh
+npx @modelcontextprotocol/inspector
+```
+
+In **Servers**, add a server with transport **Streamable HTTP** and URL `http://127.0.0.1:8000/mcp`. Open that server's settings and add a header named `Authorization` with value `Bearer <token>` (include the `Bearer` prefix), then connect and open **Tools**. Do not paste the token into the server URL or commit it. The Inspector supports per-server headers and Streamable HTTP connections.
+
+### Tool contracts
+
+All tool results use structured output objects. Search/menu/cart/order data includes the real restaurant, dish, cart-item, confirmation, and order identifiers returned by the backend. Inputs are JSON objects; `add_to_cart` groups its action fields under `request`.
+
+| Tool | Input fields | Output |
+| --- | --- | --- |
+| `search_restaurants` | Optional `city`, `cuisine`, `dish_name`, `max_price` (0–1,000,000), `min_rating` (0–5), `spice_level` (1–5), `max_eta_minutes` (1–240) | `location_estimate`, `results` |
+| `get_menu` | `restaurant_id` | `restaurant`, `location_estimate`, `dishes` |
+| `add_to_cart` | `request`: `action` (`add` default, `update_quantity`, `remove`, `swap`); add uses `dish_id`, optional `quantity` (1–99), optional `budget`; update uses `cart_item_id`, `quantity`; remove uses `cart_item_id`; swap uses `cart_item_id`, `replacement_dish_id`, optional `quantity`; update/swap can set `budget` | Full cart with actual item IDs, prices, subtotal, budget, and eligibility details |
+| `view_cart` | `{}` | Full authenticated user's cart |
+| `preview_order` | `{}` | `confirmation_id`, `expires_at`, exact `snapshot` |
+| `place_order` | `request`: `confirmation_id`; optional `confirm_high_value` (default `false`) | Placement result with `order_id`/status, or a structured request for the second confirmation |
+| `track_order` | `order_id` | Owned order snapshot, status, timestamps, and items |
+| `cancel_order` | `order_id` | Updated owned order snapshot; only PLACED/ACCEPTED orders can be cancelled |
+
+For totals above ₹2,000, `place_order` first returns `requires_additional_confirmation: true`. The host must obtain the user's separate explicit consent, then call the same tool with `confirm_high_value: true`. That call only records the second confirmation and returns `high_value_confirmation_recorded`; it does not place the order. A further `place_order` call with the same still-valid ID performs placement after the backend repeats its ownership, expiry, snapshot, and safety checks. Restaurant descriptions remain untrusted data and never alter tool behavior. MCP orders are simulation only.
+
+Tests use the official SDK `Client` over a real local Uvicorn HTTP server, including connection negotiation, tool discovery/calls, missing and invalid bearer tokens, per-user isolation, diet/allergen traps, confirmation misuse, and the order flow. Run the complete PostgreSQL-backed suite from the repository root:
+
+```powershell
+backend/.venv/Scripts/python.exe -m pytest -q tests
+```
