@@ -211,3 +211,88 @@ summary {
     grid-template-columns: 1fr;
   }
 }
+
+.row > button,
+header > button,
+nav > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.row > input {
+  flex: 1 1 0;
+}
+.row > div {
+  min-width: 0;
+}
+.auth > button + button,
+article > button + button {
+  margin-left: 6px;
+}
+header > button {
+  border: none;
+  font-size: 14px;
+  color: #655a54;
+}
+fieldset {
+  min-width: 0;
+}
+aside h2:first-child {
+  margin-top: 0;
+}
+aside h2:not(:first-child) {
+  border-top: 1px solid #eee;
+  padding-top: 16px;
+}
+article > button,
+aside > button {
+  max-width: 100%;
+}
+label {
+  text-transform: none;
+}
+label::first-letter {
+  text-transform: uppercase;
+}
+@media (max-width: 760px) {
+  header {
+    padding-block: 8px;
+    gap: 4px 10px;
+  }
+  header > button {
+    margin-left: auto;
+    padding-inline: 5px;
+  }
+  nav {
+    order: 1;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr) auto;
+    gap: 4px;
+  }
+  nav button,
+  .basket {
+    padding: 10px 4px;
+    margin: 0;
+    text-align: center;
+    font-size: 14px;
+  }
+  main {
+    margin-top: 22px;
+  }
+  aside {
+    scroll-margin-top: 12px;
+  }
+}
+@media (max-width: 360px) {
+  nav button,
+  .basket {
+    font-size: 13px;
+    padding-inline: 2px;
+  }
+  header strong {
+    font-size: 26px;
+  }
+  header small {
+    font-size: 12px;
+  }
+}

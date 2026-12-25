@@ -29,6 +29,16 @@ function Profile({ user = {} }) {
             : k.replace("_", " ")}
           <input
             name={k}
+            type={k === "default_budget" ? "number" : "text"}
+            min={k === "default_budget" ? 0 : undefined}
+            max={k === "default_budget" ? 1000000 : undefined}
+            placeholder={
+              {
+                allergens: "e.g. peanut, dairy",
+                latitude: "Optional",
+                longitude: "Optional",
+              }[k]
+            }
             defaultValue={
               user[k] ?? { city: "Bengaluru", default_budget: 500 }[k]
             }
@@ -260,9 +270,9 @@ function App() {
             <a className="basket" href="#basket">
               Cart ({cart?.items.reduce((n, x) => n + x.quantity, 0) ?? 0})
             </a>
-            {button("Sign out", out)}
           </nav>
         )}
+        {user && button("Sign out", out)}
       </header>
       {err && <p role="alert">{err}</p>}
       {busy && <div role="status">Working… {progress.join(" → ")}</div>}
@@ -286,7 +296,7 @@ function App() {
           </h1>
           <label>
             Email
-            <input required name="email" type="email" />
+            <input required autoComplete="email" name="email" type="email" />
           </label>
           <label>
             Password
@@ -295,7 +305,10 @@ function App() {
               name="password"
               type="password"
               minLength={signup ? 12 : 1}
-              placeholder="12+ characters for signup"
+              autoComplete={signup ? "new-password" : "current-password"}
+              placeholder={
+                signup ? "At least 12 characters" : "Enter your password"
+              }
             />
           </label>
           {signup && <Profile />}
@@ -358,7 +371,23 @@ function App() {
                         key={k}
                         aria-label={k.replaceAll("_", " ")}
                         name={k}
-                        placeholder={k.replaceAll("_", " ")}
+                        placeholder={
+                          {
+                            dish_name: "Dish name",
+                            cuisine: "Cuisine",
+                            max_price: "Max price (INR)",
+                            min_rating: "Min rating (0 to 5)",
+                            max_eta_minutes: "Max delivery time (min)",
+                            spice_level: "Spice level (1 to 5)",
+                          }[k]
+                        }
+                        inputMode={
+                          k === "min_rating"
+                            ? "decimal"
+                            : k.startsWith("max_") || k === "spice_level"
+                              ? "numeric"
+                              : "text"
+                        }
                       />
                     ))}
                   </fieldset>
@@ -507,7 +536,7 @@ function App() {
               </article>
             ))}
             <small>
-              Budget left: INR {cart?.budget_remaining ?? user.default_budget}
+              Budget left: ₹{cart?.budget_remaining ?? user.default_budget}
             </small>
             <h3 aria-live="polite">Total ₹{cart?.subtotal ?? 0}</h3>
             {preview ? (
