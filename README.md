@@ -150,6 +150,12 @@ Use Node 24 and Python 3.12. Start Uvicorn on port 8000 as above. From frontend 
 
 ## Evaluation
 
+### Verification results and scope
+
+- **Local verification:** 57 regression tests passed, the React production build passed, 47 licensed food images were verified, and the responsive mobile layout and allergy selection were tested. These are local results, not claims about every possible input or hidden test.
+- **Public smoke checks:** The deployed service's health endpoint and frontend assets were checked; an evaluation token was obtained; MCP tool discovery returned eight tool schemas; a fresh cart and seeded menu were read; and a live Groq search completed. These are smoke checks, not a full public regression suite or an order-placement test.
+- **Historical AI evaluations:** The evaluation tables below record prior controlled and live model runs. They are not new scores for the current deployment. Keep the recorded sample sizes and limitations in view; no result here establishes that hidden tests pass.
+
 Run from the repository root with the backend virtual environment active and all three supplied JSON files under `data/`. Only use an isolated database. These runs create test users, carts and histories. No checkout approval is submitted.
 
 ```sh
@@ -190,13 +196,19 @@ To reproduce the current workflow, run the two live commands above or select ind
 
 The controlled run missed IDs 5, 15, 20, 29 and 34. There was no eligible paneer biryani in Pune or chicken biryani in Delhi or Pune for those profiles. The dessert cases had no qualifying match below INR 150 in Mumbai or Hyderabad. That version of the scripted provider searched only for gulab jamun. The score is intentionally conservative for unavailable matches.
 
-Read [the acceptance checklist](CHECKLIST.md) for the test coverage and a walkthrough. Local checks used Node 24, PostgreSQL 19 and the official Python MCP client. The production UI was exercised with a real API through jsdom. Login, signup, chat, search and preview returned no violations in the selected axe DOM checks. Contrast and visual layout require a real rendering engine.
+Read [the acceptance checklist](CHECKLIST.md) for the test coverage and a walkthrough. Local checks used Node 24, PostgreSQL 19 and the official Python MCP client. The production UI was exercised with a real API through jsdom. Login, signup, chat, search and preview returned no violations in the selected axe DOM checks. Responsive mobile layout and allergy selection were tested separately; the DOM checks do not establish full accessibility conformance.
 
-## Free deployment preparation
+## Current deployment
 
-No public endpoint is claimed. Review current quotas and service terms before creating any resource. Select free plans only. Do not enter payment details or start a paid trial.
+Application commit `4b49be1` is deployed on Render Free at [https://twiggy-genie-r7gq.onrender.com](https://twiggy-genie-r7gq.onrender.com). Its Neon PostgreSQL database is seeded with 120 restaurants and 3,000 dishes. The public MCP Streamable HTTP endpoint is [https://twiggy-genie-r7gq.onrender.com/mcp](https://twiggy-genie-r7gq.onrender.com/mcp). Each MCP request requires `Authorization: Bearer <token>`; obtain a fresh token from `POST https://twiggy-genie-r7gq.onrender.com/api/eval/token` with a profile JSON body, as described under [Authentication](README.md#authentication). The endpoint creates an isolated evaluation user. Never commit or publish the returned token.
 
-1. Create a dedicated `twiggy_genie` database in an authorized [Neon Free](https://neon.com/docs/introduction/plans) project. Keep TLS enabled. Do not rely on [Render Free Postgres](https://render.com/docs/free) for a judging window longer than its 30-day expiry.
+Public smoke checks verified health, frontend assets, eval-token creation, discovery of all eight MCP tool schemas, a fresh cart, the seeded menu, and a live Groq search. These checks do not replace the local regression suite or historical AI evaluations below. Free-tier hosting may have cold starts. All orders remain simulated; there are no restaurant calls or charges.
+
+## Free deployment setup and reproduction
+
+The following setup steps document how to create a separate deployment or reproduce the environment. Review current quotas and service terms before creating resources. Select free plans only; do not enter payment details or start a paid trial.
+
+1. For a separate deployment, create a dedicated `twiggy_genie` database in an authorized [Neon Free](https://neon.com/docs/introduction/plans) project. Keep TLS enabled. Do not rely on [Render Free Postgres](https://render.com/docs/free) for a judging window longer than its 30-day expiry.
 2. Use a private process-scoped `DATABASE_URL` in the format `postgresql+psycopg://USER:PASSWORD@HOST/twiggy_genie?sslmode=require` with the provider's required TLS parameters and percent-encoded credentials. Run `python backend/seed.py` locally against the hosted database. Confirm 120 restaurants and 3,000 dishes before starting the service. The image excludes dataset files.
 3. Import [render.yaml](render.yaml) as a [Render Blueprint](https://render.com/docs/blueprint-spec). Review the free Docker web service, no paid resources and manual deploys. Configure the hosted URL, free-tier model name and key using Render secrets. The blueprint generates a signing secret. The image serves the built React app, API and MCP on one port. MCP calls from the agent use loopback. The service uses the Render-provided hostname for MCP host checks. If absent, set `MCP_PUBLIC_HOST` to the exact service hostname without a scheme, path or port. The public MCP URL is the HTTPS origin plus `/mcp`.
 4. Optional split frontend on [Vercel Hobby](https://vercel.com/docs/plans/hobby) for an eligible personal project. Set the root to `frontend`. Set only `VITE_API_ORIGIN` to the Render HTTPS origin without a trailing slash. Configure `FRONTEND_ORIGIN` on Render with the exact Vercel production origin. Redeploy both services after environment changes. Never put credentials in Vite settings. For a single Render origin leave both variables unset.
