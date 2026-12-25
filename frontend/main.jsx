@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import { FoodPhoto, Timeline } from "./FoodUI";
 
 const apiOrigin = import.meta.env.VITE_API_ORIGIN || "";
 if (
@@ -13,6 +14,63 @@ if (
 }
 
 const cities = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
+const allergenLabels = {
+  dairy: "Milk & dairy",
+  egg: "Egg",
+  gluten: "Gluten",
+  peanut: "Peanut",
+  shellfish: "Shellfish",
+  soy: "Soy",
+  tree_nut: "Tree nuts",
+};
+
+function allergenLabel(value) {
+  return Object.hasOwn(allergenLabels, value) ? allergenLabels[value] : value;
+}
+
+function Allergies({ saved }) {
+  const [selected, setSelected] = useState(() => new Set(saved ?? []));
+  const [none, setNone] = useState(saved?.length === 0);
+  const unknown = [...new Set(saved ?? [])].filter((key) => !Object.hasOwn(allergenLabels, key));
+  return (
+    <fieldset className="allergies" aria-describedby="allergy-help">
+      <legend>Food allergies</legend>
+      <small id="allergy-help">Select all that apply, or choose No known allergies.</small>
+      {unknown.length > 0 && (
+        <p role="alert">
+          Unsupported saved allergies: {unknown.join(", ")}. These cannot be
+          filtered reliably. Review them before saving. Uncheck only to remove.
+        </p>
+      )}
+      {[...Object.keys(allergenLabels), ...unknown].map((key) => (
+        <label key={key}>
+          <input type="checkbox" name="allergens" value={key}
+            checked={selected.has(key)}
+            onChange={(event) => {
+              const next = new Set(selected);
+              if (event.target.checked) next.add(key);
+              else next.delete(key);
+              setSelected(next);
+              setNone(false);
+            }}
+          />
+          {allergenLabel(key)}
+        </label>
+      ))}
+      <label className="no-allergies">
+        <input type="checkbox" name="noAllergies" checked={none}
+          disabled={unknown.some((key) => selected.has(key))}
+          onChange={(event) => {
+            setNone(event.target.checked);
+            if (event.target.checked) setSelected(new Set());
+          }}
+        />
+        No known allergies
+      </label>
+    </fieldset>
+  );
+}
+
 function Profile({ user = {} }) {
   return (
     <fieldset>
@@ -40,12 +98,10 @@ function Profile({ user = {} }) {
           ))}
         </select>
       </label>
-      {["address", "latitude", "longitude", "default_budget", "allergens"].map(
+      {["address", "latitude", "longitude", "default_budget"].map(
         (k) => (
           <label key={k}>
-            {k === "allergens"
-              ? "Allergens (comma separated)"
-              : k.replace("_", " ")}
+            {k.replace("_", " ")}
             <input
               name={k}
               type={k === "default_budget" ? "number" : "text"}
@@ -53,7 +109,6 @@ function Profile({ user = {} }) {
               max={k === "default_budget" ? 1000000 : undefined}
               placeholder={
                 {
-                  allergens: "e.g. peanut, dairy",
                   latitude: "Optional",
                   longitude: "Optional",
                 }[k]
@@ -74,6 +129,7 @@ function Profile({ user = {} }) {
           ))}
         </select>
       </label>
+      <Allergies saved={user.allergens} />
     </fieldset>
   );
 }
@@ -92,10 +148,7 @@ function profile({
     latitude: latitude || null,
     longitude: longitude || null,
     diet,
-    allergens: allergens
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean),
+    allergens,
     default_budget: Number(default_budget),
   };
 }
@@ -161,7 +214,18 @@ function App() {
   const submit = (fn) => (e) => {
     e.preventDefault();
     const f = e.currentTarget;
-    run(() => fn(Object.fromEntries(new FormData(f)), f));
+    run(() => {
+      const fields = new FormData(f);
+      const data = Object.fromEntries(fields);
+      if (f.elements.namedItem("noAllergies")) {
+        data.allergens = fields.getAll("allergens");
+        if (!data.allergens.length && !fields.has("noAllergies")) {
+          f.querySelector('[name="allergens"]').focus();
+          throw Error("Choose your allergies or select No known allergies.");
+        }
+      }
+      return fn(data, f);
+    });
   };
   const refresh = async () => C(await api("cart"));
   const [history, setHistory] = useState(null);
@@ -225,12 +289,17 @@ function App() {
   useEffect(() => {
     if (!order || ["DELIVERED", "CANCELLED"].includes(order.status)) return;
     let valid = true;
+    let pending = false;
     const id = setInterval(async () => {
+      if (pending) return;
+      pending = true;
       try {
         const o = await api("orders/" + order.order_id + "/tracking");
         if (valid) O(o);
       } catch (e) {
         if (valid) E(e.message);
+      } finally {
+        pending = false;
       }
     }, 5000);
     return () => {
@@ -490,8 +559,9 @@ function App() {
                     shown. {button("Check profile", () => P("Profile"))}
                   </p>
                 ) : null}
+                {!!matches?.length && <small>Photos illustrate dish categories. Check the listed allergens.</small>}
                 {matches?.slice(0, limit).map((r) => (
-                  <article key={r.id}>
+                  <article className="restaurant" key={r.id}>
                     <h3>
                       {r.name} · ★ {r.rating}
                     </h3>
@@ -508,13 +578,14 @@ function App() {
                       )
                       .slice(0, r.full ? undefined : 3)
                       .map((d) => (
-                        <div className="row" key={d.id}>
+                        <div className="row dish" key={d.id}>
+                          <FoodPhoto name={d.name} />
                           <div>
-                            {d.name} · ₹{d.price}
+                            <b>{d.name} · ₹{d.price}</b>
                             <small>
                               {d.veg_type} · Spice {d.spice_level}/5 ·{" "}
                               {d.estimated_delivery_minutes} min ·{" "}
-                              {d.allergens.join(", ") || "No listed allergens"}
+                              {d.allergens.map(allergenLabel).join(", ") || "No listed allergens"}
                             </small>
                           </div>
                           {button(
@@ -607,7 +678,8 @@ function App() {
               </>
             )}
             {cart?.items.map((x) => (
-              <article key={x.id}>
+              <article className="cart-item" key={x.id}>
+                <FoodPhoto name={x.dish_name} />
                 <b>
                   {x.dish_name} · ₹{x.line_total}
                 </b>
@@ -710,7 +782,7 @@ function App() {
             )}
             {order && (
               <article aria-live="polite">
-                <b>{order.status.replaceAll("_", " ")}</b>
+                <Timeline order={order} />
                 <small>Order {order.order_id}</small>
                 {order.items?.map((item, i) => (
                   <p key={i}>

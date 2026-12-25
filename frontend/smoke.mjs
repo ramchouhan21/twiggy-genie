@@ -10,7 +10,12 @@ const dom = new JSDOM(await (await fetch(url)).text(), {
 const w = dom.window,
   d = w.document;
 w.HTMLElement.prototype.scrollIntoView = () => {};
-w.fetch = (path, opts) => fetch(new URL(path, url), opts);
+let tracked;
+w.fetch = async (path, opts) => {
+  const res = await fetch(new URL(path, url), opts);
+  if (String(path).endsWith("/tracking") && res.ok) tracked = await res.clone().json();
+  return res;
+};
 w.TextDecoderStream = TextDecoderStream;
 w.eval(await (await fetch(d.querySelector("script").src)).text());
 async function until(test) {
@@ -60,11 +65,28 @@ try {
   set("password", password);
   set("address", "HTTP test address");
 
+  const box = (value) => d.querySelector('input[name="allergens"][value="' + value + '"]');
+  const none = d.querySelector('[name="noAllergies"]');
+  assert.equal(d.querySelectorAll('[name="allergens"]').length, 7);
+  box("dairy").click();
+  box("soy").click();
+  assert.ok(box("dairy").checked && box("soy").checked);
+  none.click();
+  assert.equal(d.querySelectorAll('[name="allergens"]:checked').length, 0);
+  box("egg").click();
+  assert.ok(!none.checked);
+  none.click();
   await click("Sign up");
   await until(() => btn("Add"));
   assert.ok(btn("Browse dishes") && !d.querySelector("[name=id]"));
+  const initialPhoto = btn("Add").closest(".dish").querySelector("img").src;
   await click("Add");
   await until(() => d.querySelector("aside article"));
+  const photo = d.querySelector("aside .food-photo");
+  assert.ok(photo.alt && photo.src.startsWith(url + "/assets/food/"));
+  assert.equal(photo.src, initialPhoto);
+  photo.dispatchEvent(new w.Event("error"));
+  assert.ok(photo.src.endsWith("/thali.jpg"));
   const remove = d.querySelector('aside button[aria-label^="Remove "]');
   assert.ok(remove);
   remove.click();
@@ -117,8 +139,19 @@ try {
   await until(() => d.querySelector("aside select")?.value);
   const placed = d.querySelector("aside select").value;
   assert.ok(d.querySelector("aside").textContent.includes("Mysore"));
+  await until(() => tracked?.order_id === placed);
+  const timeline = d.querySelector(".tracking");
+  assert.equal(timeline.querySelectorAll("li").length, 5);
+  assert.ok(timeline.textContent.includes("Estimated time left"));
+  assert.equal(timeline.querySelector("time").dateTime, tracked.timestamps.placed);
+  assert.equal(timeline.querySelectorAll("time").length, Object.values(tracked.timestamps).filter(Boolean).length);
+  await checkAccessibility("Tracking");
   await click("Cancel order");
   await until(() => d.body.textContent.includes("CANCELLED"));
+  await until(() => d.querySelector('.tracking [aria-current="step"] time'));
+  assert.ok(d.querySelector(".tracking [aria-current]").textContent.includes("Cancelled"));
+  assert.ok(!d.querySelector(".tracking p"));
+  console.log("Photos, fallback, tracking poll, timestamps, ETA and cancellation passed");
   const fresh = new JSDOM(await (await fetch(url)).text(), {
     url,
     runScripts: "outside-only",

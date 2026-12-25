@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from allergens import normalize_allergen
 from auth import (
     TOKEN_TTL_MINUTES,
     authenticate_user,
@@ -28,6 +29,7 @@ from models import User
 from mcp_server import mcp, mcp_asgi_app
 from orders import router as orders_router
 from schemas import (
+    ALLOWED_ALLERGENS,
     EvalTokenRequest,
     LoginRequest,
     ProfileInput,
@@ -84,7 +86,10 @@ def profile_response(user: User) -> ProfileResponse:
         latitude=user.latitude,
         longitude=user.longitude,
         diet=user.diet,
-        allergens=user.allergens,
+        allergens=[
+            normalized if (normalized := normalize_allergen(value)) in ALLOWED_ALLERGENS else value
+            for value in user.allergens
+        ],
         default_budget=user.default_budget,
     )
 

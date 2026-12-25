@@ -177,3 +177,27 @@ def test_remote_mcp_host_and_origin_allowlist(monkeypatch):
         if ids:
             with SessionLocal.begin() as session:
                 session.execute(delete(User).where(User.id.in_(ids)))
+
+
+def test_milk_alias_and_unsupported_allergies(api):
+    client, ids = api
+    token, user_id = signup(client, ids, account_payload(allergens=[" Milk ", "soy"]))
+    headers = {"Authorization": f"Bearer {token}"}
+
+    def allergies():
+        return client.get("/api/profile", headers=headers).json()["allergens"]
+
+    assert allergies() == ["dairy", "soy"]
+    for values in (["milk", "unknown"], ["milk", "dairy"]):
+        rejected = client.patch("/api/profile", headers=headers, json={"allergens": values})
+        assert rejected.status_code == 422
+        assert allergies() == ["dairy", "soy"]
+
+    with SessionLocal.begin() as db:
+        db.get(User, user_id).allergens = ["Milk", "Tree nuts", "Legacy value"]
+    assert allergies() == ["dairy", "tree_nut", "Legacy value"]
+    assert client.patch("/api/profile", headers=headers, json={"city": "Pune"}).status_code == 422
+    assert allergies() == ["dairy", "tree_nut", "Legacy value"]
+    result = client.patch("/api/profile", headers=headers, json={"allergens": ["milk", "tree_nut"]})
+    assert result.status_code == 200
+    assert allergies() == ["dairy", "tree_nut"]

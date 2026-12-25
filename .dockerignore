@@ -8,3 +8,8 @@
 !frontend/*.css
 !frontend/*.html
 !frontend/package*.json
+
+!frontend/public/
+!frontend/public/assets/
+!frontend/public/assets/food/
+!frontend/public/assets/food/*.jpg

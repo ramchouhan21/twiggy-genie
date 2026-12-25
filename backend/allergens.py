@@ -3,6 +3,7 @@
 import re
 
 _ALIASES = {
+    "milk": "dairy",
     "peanuts": "peanut",
     "tree_nut": "tree_nut",
     "tree_nuts": "tree_nut",
