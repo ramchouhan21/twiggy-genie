@@ -296,3 +296,12 @@ label::first-letter {
     font-size: 12px;
   }
 }
+
+summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+aside select {
+  min-width: 0;
+  max-width: 100%;
+}

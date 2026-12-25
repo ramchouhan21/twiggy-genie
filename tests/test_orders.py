@@ -176,6 +176,11 @@ def test_tracking_reconciles_automatically_and_cancellation_is_terminal(api, mon
     make_cart(client, owner)
     placed = place(client, owner, preview(client, owner)["confirmation_id"])
     order_id = placed.json()["order_id"]
+    assert client.get("/api/orders").status_code == 401
+    assert client.get("/api/orders", headers=other).json() == {"orders": []}
+    history = client.get("/api/orders", headers=owner).json()["orders"]
+    assert [row["order_id"] for row in history] == [order_id]
+    assert history[0]["items"] and history[0]["total"] > 0
     assert client.get(f"/api/orders/{order_id}/tracking", headers=other).status_code == 404
     assert client.post(f"/api/orders/{order_id}/cancel", headers=other).status_code == 404
 

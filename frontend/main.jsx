@@ -12,40 +12,60 @@ if (
   );
 }
 
+const cities = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
 function Profile({ user = {} }) {
   return (
     <fieldset>
-      {[
-        "city",
-        "address",
-        "latitude",
-        "longitude",
-        "default_budget",
-        "allergens",
-      ].map((k) => (
-        <label key={k}>
-          {k === "allergens"
-            ? "Allergens (comma separated)"
-            : k.replace("_", " ")}
-          <input
-            name={k}
-            type={k === "default_budget" ? "number" : "text"}
-            min={k === "default_budget" ? 0 : undefined}
-            max={k === "default_budget" ? 1000000 : undefined}
-            placeholder={
-              {
-                allergens: "e.g. peanut, dairy",
-                latitude: "Optional",
-                longitude: "Optional",
-              }[k]
-            }
-            defaultValue={
-              user[k] ?? { city: "Bengaluru", default_budget: 500 }[k]
-            }
-            required={["city", "default_budget"].includes(k)}
-          />
-        </label>
-      ))}
+      <label>
+        City
+        <select
+          name="city"
+          required
+          defaultValue={
+            cities.find((c) => c.toLowerCase() === user.city?.toLowerCase()) ??
+            user.city ??
+            "Bengaluru"
+          }
+        >
+          {user.city &&
+            !cities.some(
+              (c) => c.toLowerCase() === user.city.toLowerCase(),
+            ) && (
+              <option value={user.city}>
+                {user.city} (outside service area)
+              </option>
+            )}
+          {cities.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      {["address", "latitude", "longitude", "default_budget", "allergens"].map(
+        (k) => (
+          <label key={k}>
+            {k === "allergens"
+              ? "Allergens (comma separated)"
+              : k.replace("_", " ")}
+            <input
+              name={k}
+              type={k === "default_budget" ? "number" : "text"}
+              min={k === "default_budget" ? 0 : undefined}
+              max={k === "default_budget" ? 1000000 : undefined}
+              placeholder={
+                {
+                  allergens: "e.g. peanut, dairy",
+                  latitude: "Optional",
+                  longitude: "Optional",
+                }[k]
+              }
+              defaultValue={
+                user[k] ?? { city: "Bengaluru", default_budget: 500 }[k]
+              }
+              required={["city", "default_budget"].includes(k)}
+            />
+          </label>
+        ),
+      )}
       <label>
         Diet
         <select name="diet" defaultValue={user.diet}>
@@ -67,7 +87,7 @@ function profile({
   default_budget,
 }) {
   return {
-    city,
+    city: city.trim(),
     address: address || null,
     latitude: latitude || null,
     longitude: longitude || null,
@@ -83,7 +103,7 @@ function App() {
   const [token, setToken] = useState(sessionStorage.token || ""),
     [user, U] = useState(null),
     [signup, S] = useState(false);
-  const [page, P] = useState("Genie"),
+  const [page, P] = useState("Explore"),
     [busy, B] = useState(false),
     [err, E] = useState(""),
     [cart, C] = useState(null);
@@ -144,13 +164,61 @@ function App() {
     run(() => fn(Object.fromEntries(new FormData(f)), f));
   };
   const refresh = async () => C(await api("cart"));
+  const [history, setHistory] = useState(null);
+  const [browseError, setBrowseError] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [limit, setLimit] = useState(6);
+  const filters = useRef(null);
+  async function browse(data = {}) {
+    setBrowseError("");
+    setLimit(6);
+    R(null);
+    try {
+      const query = new URLSearchParams(
+        Object.entries(data).filter(([, v]) => v.trim()),
+      );
+      const response = await api("restaurants?" + query);
+      R(response.results);
+    } catch (e) {
+      setBrowseError(e.message);
+    }
+  }
+  async function loadHistory(preferred) {
+    setHistoryError("");
+    try {
+      const rows = (await api("orders")).orders;
+      setHistory(rows);
+      O(rows.find((row) => row.order_id === preferred) ?? rows[0] ?? null);
+    } catch (e) {
+      setHistoryError(e.message);
+    }
+  }
+  async function initialize() {
+    U(await api("profile"));
+    await Promise.all([refresh(), browse(), loadHistory()]);
+  }
   useEffect(() => {
-    if (token)
-      run(async () => {
-        U(await api("profile"));
-        await refresh();
-      });
+    if (!token) return;
+    B(true);
+    initialize()
+      .catch((e) => E(e.message))
+      .finally(() => B(false));
   }, [token]);
+  const available =
+    (cart?.budget_remaining ?? user?.default_budget ?? 0) +
+    (swap?.line_total ?? 0);
+  const matches = results?.filter(
+    (r) =>
+      r.is_open &&
+      r.dishes.some((d) => d.price * (swap?.quantity ?? 1) <= available),
+  );
+  function resetFilters() {
+    filters.current?.reset();
+    W(null);
+    P("Explore");
+    document.querySelector("header")?.scrollIntoView();
+    return browse();
+  }
   useEffect(() => {
     latest.current?.scrollIntoView({ block: "nearest" });
   }, [chat, progress]);
@@ -177,6 +245,8 @@ function App() {
   }
   async function edit(path, data, method) {
     C(await api("cart/items" + path, data, method));
+    if (!path || swap)
+      document.getElementById("basket")?.scrollIntoView({ block: "nearest" });
     clear();
     M((old) => old.map((m) => ({ ...m, awaiting_confirmation: false })));
   }
@@ -192,7 +262,9 @@ function App() {
           confirmation_id,
           confirm: true,
         });
-      O(await api("orders/place", { confirmation_id }));
+      const placed = await api("orders/place", { confirmation_id });
+      O(placed);
+      await loadHistory(placed.order_id);
       M([]);
     } finally {
       clear();
@@ -229,7 +301,10 @@ function App() {
           form?.reset();
           for (const t of event.trace) {
             const result = t.outcome.structured_content;
-            if (result?.order_id && result.status) O(result);
+            if (result?.order_id && result.status) {
+              O(result);
+              await loadHistory(result.order_id);
+            }
           }
           return;
         }
@@ -332,8 +407,8 @@ function App() {
                   clear();
                   R(null);
                   M([]);
-                  await refresh();
-                  P("Genie");
+                  await Promise.all([refresh(), browse()]);
+                  P("Explore");
                 })}
               >
                 <h1>Your preferences</h1>
@@ -344,56 +419,55 @@ function App() {
             ) : page === "Explore" ? (
               <>
                 <h1>Explore {user.city}</h1>
-                <form
-                  onSubmit={submit(async (data) =>
-                    R(
-                      (
-                        await api(
-                          "restaurants?" +
-                            new URLSearchParams(
-                              Object.entries(data).filter(([, v]) => v),
-                            ),
-                        )
-                      ).results,
-                    ),
-                  )}
-                >
-                  <fieldset>
-                    {[
-                      "dish_name",
-                      "cuisine",
-                      "max_price",
-                      "min_rating",
-                      "max_eta_minutes",
-                      "spice_level",
-                    ].map((k) => (
-                      <input
-                        key={k}
-                        aria-label={k.replaceAll("_", " ")}
-                        name={k}
-                        placeholder={
-                          {
-                            dish_name: "Dish name",
-                            cuisine: "Cuisine",
-                            max_price: "Max price (INR)",
-                            min_rating: "Min rating (0 to 5)",
-                            max_eta_minutes: "Max delivery time (min)",
-                            spice_level: "Spice level (1 to 5)",
-                          }[k]
-                        }
-                        inputMode={
-                          k === "min_rating"
-                            ? "decimal"
-                            : k.startsWith("max_") || k === "spice_level"
-                              ? "numeric"
-                              : "text"
-                        }
-                      />
-                    ))}
-                  </fieldset>
+                <p>
+                  {user.diet} dishes within your remaining budget of &#8377;
+                  {available}. Profile allergy filters apply.
+                </p>
+                <form ref={filters} onSubmit={submit(browse)}>
+                  <input
+                    name="dish_name"
+                    aria-label="dish name"
+                    placeholder="Search dishes, e.g. dosa"
+                  />
+                  <details>
+                    <summary>More filters</summary>
+                    <fieldset>
+                      {[
+                        "cuisine",
+                        "max_price",
+                        "min_rating",
+                        "max_eta_minutes",
+                        "spice_level",
+                      ].map((k) => (
+                        <input
+                          key={k}
+                          aria-label={k.replaceAll("_", " ")}
+                          name={k}
+                          placeholder={
+                            {
+                              dish_name: "Dish name",
+                              cuisine: "Cuisine",
+                              max_price: "Max price (INR)",
+                              min_rating: "Min rating (0 to 5)",
+                              max_eta_minutes: "Max delivery time (min)",
+                              spice_level: "Spice level (1 to 5)",
+                            }[k]
+                          }
+                          inputMode={
+                            k === "min_rating"
+                              ? "decimal"
+                              : k.startsWith("max_") || k === "spice_level"
+                                ? "numeric"
+                                : "text"
+                          }
+                        />
+                      ))}
+                    </fieldset>
+                  </details>
                   <button className="primary" disabled={busy}>
                     Find food
-                  </button>
+                  </button>{" "}
+                  {button("Reset filters", resetFilters)}
                 </form>
                 {swap && (
                   <p>
@@ -401,40 +475,64 @@ function App() {
                     {button("Stop swap", () => W(null))}
                   </p>
                 )}
-                {results?.length === 0 && <p>No matches. Try fewer filters.</p>}
-                {results?.map((r) => (
+                {browseError ? (
+                  <p role="alert">
+                    Could not load dishes for {user.city}. {browseError} Check
+                    your city in Profile. {button("Retry", resetFilters)}{" "}
+                    {button("Edit profile", () => P("Profile"))}
+                  </p>
+                ) : !results ? (
+                  <p>Loading dishes...</p>
+                ) : !matches.length ? (
+                  <p>
+                    No eligible dishes in {user.city}. Check your filters, diet,
+                    allergens and remaining budget. Only open restaurants are
+                    shown. {button("Check profile", () => P("Profile"))}
+                  </p>
+                ) : null}
+                {matches?.slice(0, limit).map((r) => (
                   <article key={r.id}>
                     <h3>
                       {r.name} · ★ {r.rating}
                     </h3>
                     {button("Full menu", async () => {
                       const m = await api("restaurants/" + r.id + "/menu");
-                      R([{ ...m.restaurant, dishes: m.dishes }]);
+                      if (!m.restaurant.is_open)
+                        throw Error("Restaurant is closed");
+                      R([{ ...m.restaurant, full: true, dishes: m.dishes }]);
+                      document.querySelector("header")?.scrollIntoView();
                     })}
-                    {r.dishes.map((d) => (
-                      <div className="row" key={d.id}>
-                        <div>
-                          {d.name} · ₹{d.price}
-                          <small>
-                            {d.veg_type} · Spice {d.spice_level}/5 ·{" "}
-                            {d.estimated_delivery_minutes} min ·{" "}
-                            {d.allergens.join(", ") || "No listed allergens"}
-                          </small>
+                    {r.dishes
+                      .filter(
+                        (d) => d.price * (swap?.quantity ?? 1) <= available,
+                      )
+                      .slice(0, r.full ? undefined : 3)
+                      .map((d) => (
+                        <div className="row" key={d.id}>
+                          <div>
+                            {d.name} · ₹{d.price}
+                            <small>
+                              {d.veg_type} · Spice {d.spice_level}/5 ·{" "}
+                              {d.estimated_delivery_minutes} min ·{" "}
+                              {d.allergens.join(", ") || "No listed allergens"}
+                            </small>
+                          </div>
+                          {button(
+                            swap ? "Swap" : "Add",
+                            () =>
+                              swap
+                                ? edit("/" + swap.id + "/swap", {
+                                    replacement_dish_id: d.id,
+                                  })
+                                : edit("", { dish_id: d.id }),
+                            (swap ? "Swap for " : "Add ") + d.name,
+                          )}
                         </div>
-                        {button(
-                          swap ? "Swap" : "Add",
-                          () =>
-                            swap
-                              ? edit("/" + swap.id + "/swap", {
-                                  replacement_dish_id: d.id,
-                                })
-                              : edit("", { dish_id: d.id }),
-                          (swap ? "Swap for " : "Add ") + d.name,
-                        )}
-                      </div>
-                    ))}
+                      ))}
                   </article>
                 ))}
+                {matches?.length > limit &&
+                  button("More restaurants", () => setLimit(limit + 6))}
               </>
             ) : (
               <>
@@ -503,7 +601,10 @@ function App() {
             <h2>Your cart</h2>
             <small>{user.address || user.city}</small>
             {!cart?.items.length && (
-              <p>Find something in Explore or ask Genie.</p>
+              <>
+                <p>Choose a dish and tap Add to start your cart.</p>
+                {button("Browse dishes", resetFilters)}
+              </>
             )}
             {cart?.items.map((x) => (
               <article key={x.id}>
@@ -511,11 +612,11 @@ function App() {
                   {x.dish_name} · ₹{x.line_total}
                 </b>
                 <small>
-                  {x.restaurant_name}{" "}
+                  {x.restaurant_name} / {x.quantity} x &#8377;{x.unit_price}{" "}
                   {x.ineligibility_reasons.join(", ").replaceAll("_", " ")}
                 </small>
                 {button(
-                  "−",
+                  x.quantity === 1 ? "Remove" : "−",
                   () =>
                     x.quantity === 1
                       ? edit("/" + x.id, undefined, "DELETE")
@@ -529,9 +630,14 @@ function App() {
                   () => edit("/" + x.id, { quantity: x.quantity + 1 }, "PATCH"),
                   "Increase quantity of " + x.dish_name,
                 )}
+                {x.quantity > 1 &&
+                  button("Remove", () => edit("/" + x.id, undefined, "DELETE"))}
                 {button("Swap", () => {
+                  filters.current?.reset();
                   W(x);
                   P("Explore");
+                  document.querySelector("header")?.scrollIntoView();
+                  return browse();
                 })}
               </article>
             ))}
@@ -571,30 +677,65 @@ function App() {
                 V(await api("orders/preview", {}));
               })
             )}
-            <h2>Track simulation</h2>
+            <h2>Your orders</h2>
+            {historyError && (
+              <p role="alert">Order history unavailable. {historyError}</p>
+            )}
+            {history?.length === 0 && !order && (
+              <p>
+                After approval, your simulated order will appear here
+                automatically. No ID needed.
+              </p>
+            )}
+            {history?.length > 0 && (
+              <label>
+                Track an order
+                <select
+                  style={{ width: "100%" }}
+                  value={order?.order_id ?? ""}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    run(() => loadHistory(id));
+                  }}
+                >
+                  {history.map((o) => (
+                    <option key={o.order_id} value={o.order_id}>
+                      {new Date(o.timestamps.placed).toLocaleString()} / &#8377;
+                      {o.total} / {o.order_id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {order && (
-              <article>
-                {order.status}
-                <small>{order.order_id}</small>
-                {["PLACED", "ACCEPTED"].includes(order.status) &&
-                  button("Cancel order", async () =>
-                    O(await api("orders/" + order.order_id + "/cancel", {})),
-                  )}
+              <article aria-live="polite">
+                <b>{order.status.replaceAll("_", " ")}</b>
+                <small>Order {order.order_id}</small>
+                {order.items?.map((item, i) => (
+                  <p key={i}>
+                    {item.quantity} x {item.dish_name} / &#8377;
+                    {item.line_total}
+                  </p>
+                ))}
+                {order.total != null && <b>Total &#8377;{order.total}</b>}
+                {["PLACED", "ACCEPTED"].includes(order.status) ? (
+                  <>
+                    <p>You can cancel until preparation begins.</p>
+                    {button("Cancel order", async () => {
+                      try {
+                        O(
+                          await api("orders/" + order.order_id + "/cancel", {}),
+                        );
+                      } finally {
+                        await loadHistory(order.order_id);
+                      }
+                    })}
+                  </>
+                ) : null}
               </article>
             )}
-            <form
-              onSubmit={submit(async ({ id }) =>
-                O(await api("orders/" + encodeURIComponent(id) + "/tracking")),
-              )}
-            >
-              <input
-                aria-label="Order ID"
-                name="id"
-                placeholder="Order ID"
-                required
-              />
-              <button disabled={busy}>Track</button>
-            </form>
+            {button("Refresh orders", () => loadHistory(order?.order_id))}
           </aside>
         </main>
       )}

@@ -9,7 +9,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from auth import get_current_user, get_db
 from cart import (
@@ -346,3 +346,27 @@ def cancel_order(
     session.commit()
     session.refresh(order)
     return order_payload(order)
+
+
+@router.get("")
+def list_orders(
+    session: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Return only the authenticated customer's simulated orders, newest first."""
+    orders = session.scalars(
+        select(Order)
+        .where(Order.user_id == user.id)
+        .order_by(Order.placed_at.desc(), Order.id.desc())
+        .options(selectinload(Order.items))
+        .with_for_update()
+    ).all()
+    now = utc_now()
+    changed = False
+    for order in orders:
+        if reconcile_order_status(order, now):
+            changed = True
+    result = {"orders": [order_payload(order) for order in orders]}
+    if changed:
+        session.commit()
+    return result

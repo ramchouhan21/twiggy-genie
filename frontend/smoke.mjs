@@ -54,11 +54,41 @@ try {
   await checkAccessibility("Login");
   await click("Create account");
   await checkAccessibility("Signup");
-  set("email", randomUUID() + "@example.com");
-  set("password", randomUUID());
+  const email = randomUUID() + "@example.com",
+    password = randomUUID();
+  set("email", email);
+  set("password", password);
   set("address", "HTTP test address");
-  set("default_budget", "5000");
+
   await click("Sign up");
+  await until(() => btn("Add"));
+  assert.ok(btn("Browse dishes") && !d.querySelector("[name=id]"));
+  await click("Add");
+  await until(() => d.querySelector("aside article"));
+  const remove = d.querySelector('aside button[aria-label^="Remove "]');
+  assert.ok(remove);
+  remove.click();
+  await until(() => btn("Browse dishes"));
+  await click("Browse dishes");
+  set("dish_name", "impossible123xyz");
+  await click("Find food");
+  assert.ok(d.body.textContent.includes("No eligible dishes"));
+  await click("Reset filters");
+  assert.ok(btn("Add"));
+  await click("Profile");
+  set("city", "Mumbai");
+  await click("Save profile");
+  await until(
+    () => d.body.textContent.includes("Explore Mumbai") && btn("Add"),
+  );
+  await click("Profile");
+  set("city", "Bengaluru");
+  set("default_budget", "5000");
+  const save = [...d.querySelectorAll("button")].find((b) =>
+    /Save/.test(b.textContent),
+  );
+  await click(save.textContent);
+  await click("Genie");
   await checkAccessibility("Chat");
   await click("Explore");
   set("dish_name", "Mysore Masala Dosa");
@@ -84,8 +114,37 @@ try {
   assert.ok(d.body.textContent.includes("HTTP test address"));
   await checkAccessibility("Preview");
   await click("Approve simulated order");
+  await until(() => d.querySelector("aside select")?.value);
+  const placed = d.querySelector("aside select").value;
+  assert.ok(d.querySelector("aside").textContent.includes("Mysore"));
   await click("Cancel order");
   await until(() => d.body.textContent.includes("CANCELLED"));
+  const fresh = new JSDOM(await (await fetch(url)).text(), {
+    url,
+    runScripts: "outside-only",
+  });
+  try {
+    const fw = fresh.window,
+      fd = fw.document;
+    fw.fetch = w.fetch;
+    fw.HTMLElement.prototype.scrollIntoView = () => {};
+    fw.eval(await (await fetch(fd.querySelector("script").src)).text());
+    await until(() => fd.querySelector("[name=email]"));
+    fd.querySelector("[name=email]").value = email;
+    fd.querySelector("[name=password]").value = password;
+    fd.querySelector("form button").click();
+    await until(
+      () =>
+        fd.querySelector("aside select")?.value === placed &&
+        fd.querySelector("aside").textContent.includes("CANCELLED") &&
+        fd.querySelector('button[aria-label^="Add "]'),
+    );
+    console.log(
+      "Default browse, remove, empty search, reset and login history OK",
+    );
+  } finally {
+    fresh.window.close();
+  }
   console.log(
     "Compiled UI + real API: signup, search, add, quantity edit, exact preview address, simulated approval, cancellation OK",
   );
